@@ -330,13 +330,13 @@ public class bjFemMesh
             // --- FIXED: Validated CalculiX / Abaqus canonical face topologies ---
             if ((t.StartsWith("C3D8") || t.StartsWith("C3D20")) && n.Count >= 8)
             {
-                // --- EXACT CONFORMAL CALCULIX/ABAQUS HEXAHEDRAL FACE SEQUENCES ---
-                addFace(new[] { n[0], n[1], n[2], n[3] }); // Face 1 (Bottom: 1-2-3-4)
-                addFace(new[] { n[4], n[5], n[6], n[7] }); // Face 2 (Top:    5-6-7-8)
-                addFace(new[] { n[0], n[1], n[5], n[4] }); // Face 3 (Front:  1-2-6-5)
-                addFace(new[] { n[1], n[2], n[6], n[5] }); // Face 4 (Right:  2-3-7-6)
-                addFace(new[] { n[2], n[3], n[7], n[6] }); // Face 5 (Back:   3-4-8-7)
-                addFace(new[] { n[3], n[0], n[4], n[7] }); // Face 6 (Left:   4-1-5-8)
+                // --- EXACT CONTINUOUS COUNTER-CLOCKWISE HEXAHEDRAL LOOP MAPPINGS ---
+                addFace(new[] { n[0], n[3], n[2], n[1] }); // Face 1 (Bottom Shell)
+                addFace(new[] { n[4], n[5], n[6], n[7] }); // Face 2 (Top Shell)
+                addFace(new[] { n[0], n[1], n[5], n[4] }); // Face 3 (Front Surface Panel)
+                addFace(new[] { n[1], n[2], n[6], n[5] }); // Face 4 (Right Surface Panel)
+                addFace(new[] { n[2], n[3], n[7], n[6] }); // Face 5 (Back Surface Panel)
+                addFace(new[] { n[3], n[0], n[4], n[7] }); // Face 6 (Left Surface Panel)
             }
             else if ((t.StartsWith("C3D4") || t.StartsWith("C3D10")) && n.Count >= 4)
             {
@@ -377,18 +377,9 @@ public class bjFemMesh
                 }
                 else if (f.Length == 4)
                 {
-                    // --- FIX: Conformal alternate diagonal splitting to prevent twisted triangle faces ---
-                    // Slicing alternating patterns prevents singular diagonal inversion points on edge elements
-                    if ((f[0] + f[2]) > (f[1] + f[3]))
-                    {
-                        SurfaceTriangles.Add(new[] { f[0], f[1], f[2] });
-                        SurfaceTriangles.Add(new[] { f[0], f[2], f[3] });
-                    }
-                    else
-                    {
-                        SurfaceTriangles.Add(new[] { f[1], f[2], f[3] });
-                        SurfaceTriangles.Add(new[] { f[1], f[3], f[0] });
-                    }
+                    // Clean quad splitting structure that ensures planar surface generation
+                    SurfaceTriangles.Add(new[] { f[0], f[1], f[2] });
+                    SurfaceTriangles.Add(new[] { f[0], f[2], f[3] });
                 }
             }
         }
@@ -1298,10 +1289,15 @@ public class bjOpenGLViewport : Control
                 glDisable(0x0B50); // Disable GL_LIGHTING
 
                 // 4. Cache angle variables exactly matching your glRotated settings above
+                // Cache angle variables exactly matching your glRotated settings above
                 double cosX = Math.Cos(rotX * Math.PI / 180.0);
-                double sinX = Math.Sin(rotX * Math.PI / 180.0);
+                // --- FIXED: Invert sign to match OpenGL's negative matrix projection rotation direction ---
+                double sinX = -Math.Sin(rotX * Math.PI / 180.0); 
+
                 double cosY = Math.Cos(rotY * Math.PI / 180.0);
-                double sinY = Math.Sin(rotY * Math.PI / 180.0);
+                // --- FIXED: Invert sign to match OpenGL's negative matrix projection rotation direction ---
+                double sinY = -Math.Sin(rotY * Math.PI / 180.0); 
+                
 
                 double halfW = w / 2.0;
                 double halfH = h / 2.0;
@@ -1335,21 +1331,27 @@ public class bjOpenGLViewport : Control
                         }
                     }
 
-                    // Use the actual deformed positions to shift and scale relative to model geometric center
-                    double nx = (actualX - currentMesh.CenterX) * currentMesh.Scale;
-                    double ny = (actualY - currentMesh.CenterY) * currentMesh.Scale;
-                    double nz = (actualZ - currentMesh.CenterZ) * currentMesh.Scale;
+                    
+                    // 1. Shift and scale relative to model geometric center (exact match to your glVertex3d loops)
+                    double nx = (node.X - currentMesh.CenterX) * currentMesh.Scale;
+                    double ny = (node.Y - currentMesh.CenterY) * currentMesh.Scale;
+                    double nz = (node.Z - currentMesh.CenterZ) * currentMesh.Scale;
 
-                    // --- Keep your existing Yaw and Pitch manual matrix transformations below ---
-                    double rx1 = nx * cosY + nz * sinY;
-                    double ry1 = ny;
-                    double rz1 = -nx * sinY + nz * cosY;
+                    // --- FIXED: Swap calculation order to match OpenGL's matrix execution pipeline ---
 
-                    double rx2 = rx1;
-                    double ry2 = ry1 * cosX - rz1 * sinX;
-                    double rz2 = ry1 * sinX + rz1 * cosX;
+                    // STEP A: Rotate around X-axis (rotX / Red Axis) FIRST
+                    double rx1 = nx;
+                    double ry1 = ny * cosX - nz * sinX;
+                    double rz1 = ny * sinX + nz * cosX;
 
+                    // STEP B: Rotate around Y-axis (rotY / Green Axis) SECOND using the intermediate points
+                    double rx2 = rx1 * cosY + rz1 * sinY;
+                    double ry2 = ry1;
+                    double rz2 = -rx1 * sinY + rz1 * cosY;
+
+                    // Apply camera translation offset (-zoomDistance) matching your glTranslated call
                     double finalZ = rz2 - zoomDistance;
+                    
 
                     if (finalZ < 0.0)
                     {
