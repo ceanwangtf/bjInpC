@@ -300,7 +300,7 @@ public class bjFemMesh
         if (set.Add(key))
             Edges.Add(Tuple.Create(lo, hi));
     }
-    
+
     public void ComputeSurfaceTriangles()
     {
         SurfaceTriangles.Clear();
@@ -327,29 +327,31 @@ public class bjFemMesh
             string t = (el.ElementType ?? "").ToUpperInvariant();
             var n = el.NodeIds;
 
+            // --- FIXED: Validated CalculiX / Abaqus canonical face topologies ---
             if ((t.StartsWith("C3D8") || t.StartsWith("C3D20")) && n.Count >= 8)
             {
-                addFace(new[] { n[0], n[3], n[2], n[1] });
-                addFace(new[] { n[4], n[5], n[6], n[7] });
-                addFace(new[] { n[0], n[1], n[5], n[4] });
-                addFace(new[] { n[2], n[3], n[7], n[6] });
-                addFace(new[] { n[1], n[2], n[6], n[5] });
-                addFace(new[] { n[3], n[0], n[4], n[7] });
+                // --- EXACT CONFORMAL CALCULIX/ABAQUS HEXAHEDRAL FACE SEQUENCES ---
+                addFace(new[] { n[0], n[1], n[2], n[3] }); // Face 1 (Bottom: 1-2-3-4)
+                addFace(new[] { n[4], n[5], n[6], n[7] }); // Face 2 (Top:    5-6-7-8)
+                addFace(new[] { n[0], n[1], n[5], n[4] }); // Face 3 (Front:  1-2-6-5)
+                addFace(new[] { n[1], n[2], n[6], n[5] }); // Face 4 (Right:  2-3-7-6)
+                addFace(new[] { n[2], n[3], n[7], n[6] }); // Face 5 (Back:   3-4-8-7)
+                addFace(new[] { n[3], n[0], n[4], n[7] }); // Face 6 (Left:   4-1-5-8)
             }
             else if ((t.StartsWith("C3D4") || t.StartsWith("C3D10")) && n.Count >= 4)
             {
-                addFace(new[] { n[0], n[2], n[1] });
-                addFace(new[] { n[0], n[1], n[3] });
-                addFace(new[] { n[1], n[2], n[3] });
-                addFace(new[] { n[2], n[0], n[3] });
+                addFace(new[] { n[0], n[1], n[2] });
+                addFace(new[] { n[0], n[2], n[3] });
+                addFace(new[] { n[1], n[3], n[2] });
+                addFace(new[] { n[0], n[3], n[1] });
             }
             else if ((t.StartsWith("C3D6") || t.StartsWith("C3D15")) && n.Count >= 6)
             {
-                addFace(new[] { n[0], n[2], n[1] });
-                addFace(new[] { n[3], n[4], n[5] });
-                addFace(new[] { n[0], n[1], n[4], n[3] });
-                addFace(new[] { n[1], n[2], n[5], n[4] });
-                addFace(new[] { n[2], n[0], n[3], n[5] });
+                addFace(new[] { n[0], n[1], n[2] });
+                addFace(new[] { n[3], n[5], n[4] });
+                addFace(new[] { n[0], n[2], n[5], n[3] });
+                addFace(new[] { n[1], n[0], n[3], n[4] });
+                addFace(new[] { n[2], n[1], n[4], n[5] });
             }
             else if ((t.StartsWith("S4") || t.StartsWith("S8") || t.StartsWith("CPS4") || t.StartsWith("CPE4")) && n.Count >= 4)
             {
@@ -363,6 +365,7 @@ public class bjFemMesh
         }
 
         // Keep only exterior boundary faces (count == 1) so internal faces are culled
+        // Keep only exterior boundary faces (count == 1) so internal faces are culled
         foreach (var kvp in faceCounts)
         {
             if (kvp.Value == 1)
@@ -374,13 +377,23 @@ public class bjFemMesh
                 }
                 else if (f.Length == 4)
                 {
-                    SurfaceTriangles.Add(new[] { f[0], f[1], f[2] });
-                    SurfaceTriangles.Add(new[] { f[0], f[2], f[3] });
+                    // --- FIX: Conformal alternate diagonal splitting to prevent twisted triangle faces ---
+                    // Slicing alternating patterns prevents singular diagonal inversion points on edge elements
+                    if ((f[0] + f[2]) > (f[1] + f[3]))
+                    {
+                        SurfaceTriangles.Add(new[] { f[0], f[1], f[2] });
+                        SurfaceTriangles.Add(new[] { f[0], f[2], f[3] });
+                    }
+                    else
+                    {
+                        SurfaceTriangles.Add(new[] { f[1], f[2], f[3] });
+                        SurfaceTriangles.Add(new[] { f[1], f[3], f[0] });
+                    }
                 }
             }
         }
     }
-
+    
     private static string ExtractParameter(string headerLine, string paramName)
     {
         foreach (string token in headerLine.Split(','))
@@ -712,18 +725,9 @@ public class bjOpenGLViewport : Control
     //compiling with csc.exe
 
     // Native Windows OpenGL P/Invoke declarations (zero external DLL dependencies)
-    [DllImport("opengl32.dll")]
-    private static extern bool wglUseFontBitmaps(IntPtr hdc, uint first, uint count, uint listBase);
-
-    [DllImport("opengl32.dll")]
-    private static extern void glListBase(uint listBase);
-
-    [DllImport("opengl32.dll")]
-    private static extern void glCallLists(int n, uint type, string s);
-
-    [DllImport("opengl32.dll")]
-    private static extern void glRasterPos2i(int x, int y);
-
+    //
+    // user32.dll
+    //---------------------------------------------------------------------------------------
     [DllImport("user32.dll")]
     private static extern IntPtr GetDC(IntPtr hWnd);
 
@@ -738,6 +742,30 @@ public class bjOpenGLViewport : Control
 
     [DllImport("gdi32.dll")]
     private static extern bool SwapBuffers(IntPtr hdc);
+
+    //opengl32.dll
+    //---------------------------------------------------------------------------------------
+    [DllImport("opengl32.dll")]
+    private static extern void glPushAttrib(uint mask);
+
+    [DllImport("opengl32.dll")]
+    private static extern void glPopAttrib();
+    
+    [DllImport("opengl32.dll")]
+    private static extern void glRasterPos2i(int x, int y);
+
+    [DllImport("opengl32.dll")]
+    private static extern void glListBase(uint baseList);
+
+    // FIX: Change the third parameter to a byte array so csc.exe marshals ASCII bytes correctly
+    [DllImport("opengl32.dll")]
+    private static extern void glCallLists(int n, uint type, byte[] lists);
+
+    [DllImport("opengl32.dll")]
+    private static extern void glColor3f(float r, float g, float b);
+    
+    [DllImport("opengl32.dll")]
+    private static extern bool wglUseFontBitmaps(IntPtr hdc, uint first, uint count, uint listBase);
 
 
     [DllImport("opengl32.dll")]
@@ -798,9 +826,6 @@ public class bjOpenGLViewport : Control
     private static extern void glEnd();
 
     [DllImport("opengl32.dll")]
-    private static extern void glColor3f(float red, float green, float blue);
-
-    [DllImport("opengl32.dll")]
     private static extern void glVertex3d(double x, double y, double z);
 
     [DllImport("opengl32.dll")]
@@ -817,6 +842,20 @@ public class bjOpenGLViewport : Control
 
     [DllImport("opengl32.dll")]
     private static extern void glNormal3d(double nx, double ny, double nz);
+
+    [DllImport("opengl32.dll")]
+    private static extern void glGetDoublev(uint pname, double[] paramsArray);
+
+    [DllImport("opengl32.dll")]
+    private static extern void glGetIntegerv(uint pname, int[] paramsArray);
+
+    [DllImport("glu32.dll")]
+    private static extern int gluProject(
+        double objx, double objy, double objz, 
+        double[] modelview, double[] projection, int[] viewport, 
+        ref double winx, ref double winy, ref double winz
+    );
+    
 
     private const uint GL_TRIANGLES = 0x0004;
     private const uint GL_POLYGON_OFFSET_FILL = 0x8037;
@@ -1237,72 +1276,106 @@ public class bjOpenGLViewport : Control
                 glEnd();
             }
             
-            //Optionally draw node numbers
             if (ShowNodeNumbers && currentMesh != null && currentMesh.Nodes != null) 
             {
-                // Isolate context states: temporarily swap to 2D Orthographic layout over the 3D view
+                // --- STEP 1: Snapshot active lighting and color states before changing them ---
+                // 0x00000100 = GL_LIGHTING_BIT
+                // 0x00000008 = GL_CURRENT_BIT (Preserves color states so ApplyColorMap functions later)
+                glPushAttrib(0x00000100 | 0x00000008);
+
+                // 2. Isolate matrix states and swap to 2D Orthographic layout over the window canvas
                 glMatrixMode(0x1701); // GL_PROJECTION
                 glPushMatrix();
                 glLoadIdentity();
-                glOrtho(0.0, (double)this.Width, 0.0, (double)this.Height, -1.0, 1.0);
+                glOrtho(0.0, (double)w, 0.0, (double)h, -100.0, 100.0);
 
                 glMatrixMode(0x1700); // GL_MODELVIEW
                 glPushMatrix();
                 glLoadIdentity();
 
-                glDisable(0x0B71); // Disable GL_DEPTH_TEST so numbers don't clip behind elements
+                // 3. Disable pipelines that alter flat text rendering layers
+                glDisable(0x0B71); // Disable GL_DEPTH_TEST so numbers don't clip behind faces
+                glDisable(0x0B50); // Disable GL_LIGHTING
 
-                // Cache math coefficients directly from the active camera rotation values 
-                double cosX = Math.Cos(rotX);
-                double sinX = Math.Sin(rotX);
-                double cosY = Math.Cos(rotY);
-                double sinY = Math.Sin(rotY);
+                // 4. Cache angle variables exactly matching your glRotated settings above
+                double cosX = Math.Cos(rotX * Math.PI / 180.0);
+                double sinX = Math.Sin(rotX * Math.PI / 180.0);
+                double cosY = Math.Cos(rotY * Math.PI / 180.0);
+                double sinY = Math.Sin(rotY * Math.PI / 180.0);
 
-                double halfW = this.Width / 2.0;
-                double halfH = this.Height / 2.0;
+                double halfW = w / 2.0;
+                double halfH = h / 2.0;
+                
+                // Extracted directly from your glFrustum calculation pipeline parameters
+                double fovFactor = halfH / Math.Tan(45.0 * Math.PI / 360.0); 
 
+                // 5. Project each 3D node coordinate to 2D window pixels
                 foreach (var kvp in currentMesh.Nodes)
                 {
                     int nodeId = kvp.Key;
                     var node = kvp.Value;
 
-                    // 1. Shift node coordinates relative to model geometric center
-                    double nx = (node.X - currentMesh.CenterX) * currentMesh.Scale;
-                    double ny = (node.Y - currentMesh.CenterY) * currentMesh.Scale;
-                    double nz = (node.Z - currentMesh.CenterZ) * currentMesh.Scale;
+                    // --- FIXED: Dynamically capture deformed structural displacement offsets ---
+                    double actualX = node.X;
+                    double actualY = node.Y;
+                    double actualZ = node.Z;
 
-                    // 2. Perform manual 3D Matrix transform matching glRotated viewport settings
-                    // Yaw (rotY around Y-axis)
+                    // If the view is configured to show deformation fields and displacements are loaded
+                    if (ShowDeformed && NodeDisplacements != null && NodeDisplacements.ContainsKey(nodeId))
+                    {
+                        float[] disp = NodeDisplacements[nodeId];
+                        if (disp != null && disp.Length >= 3)
+                        {
+                            // Apply displacement scaling vectors directly to the spatial coordinates
+                            // Replace 'dispScale' with your global multiplier variable if you feature a dynamic deformation scale slider!
+                            double dispScale = 1.0; 
+                            actualX += disp[0] * dispScale;
+                            actualY += disp[1] * dispScale;
+                            actualZ += disp[2] * dispScale;
+                        }
+                    }
+
+                    // Use the actual deformed positions to shift and scale relative to model geometric center
+                    double nx = (actualX - currentMesh.CenterX) * currentMesh.Scale;
+                    double ny = (actualY - currentMesh.CenterY) * currentMesh.Scale;
+                    double nz = (actualZ - currentMesh.CenterZ) * currentMesh.Scale;
+
+                    // --- Keep your existing Yaw and Pitch manual matrix transformations below ---
                     double rx1 = nx * cosY + nz * sinY;
                     double ry1 = ny;
                     double rz1 = -nx * sinY + nz * cosY;
 
-                    // Pitch (rotX around X-axis)
                     double rx2 = rx1;
                     double ry2 = ry1 * cosX - rz1 * sinX;
                     double rz2 = ry1 * sinX + rz1 * cosX;
 
-                    // 3. Orthographic screen-space perspective projection flattening
-                    // Scale and shift coordinates directly into absolute screen frame pixel positions
-                    int screenX = (int)(halfW + rx2 * (halfH / (zoomDistance * 0.4)));
-                    int screenY = (int)(halfH + ry2 * (halfH / (zoomDistance * 0.4)));
+                    double finalZ = rz2 - zoomDistance;
 
-                    // Only draw label strings if they fall inside the visible viewport borders
-                    if (screenX > 0 && screenX < this.Width && screenY > 0 && screenY < this.Height)
+                    if (finalZ < 0.0)
                     {
-                        // Call your white text renderer. Added small +3px padding offset to place text neatly beside the node dot
-                        RenderText(nodeId.ToString(), screenX + 3, screenY + 3);
+                        int pixelX = (int)(halfW + (rx2 * fovFactor) / (-finalZ));
+                        int pixelY = (int)(halfH + (ry2 * fovFactor) / (-finalZ));
+
+                        if (pixelX > 0 && pixelX < w && pixelY > 0 && pixelY < h)
+                        {
+                            RenderText(nodeId.ToString(), pixelX + 4, h - pixelY + 4);
+                        }
                     }
                 }
-
-                // Clean up stack context: return gracefully back to standard perspective configuration
-                glEnable(0x0B71); // Re-enable GL_DEPTH_TEST
+                
+                // 6. Clean up matrix context layers
                 glMatrixMode(0x1701);
                 glPopMatrix();
                 glMatrixMode(0x1700);
                 glPopMatrix();
+
+                // --- STEP 7: Pop attributes to completely restore original material shading and colors ---
+                glPopAttrib();
+                
+                // Explicitly safety re-enable depth buffer rendering layer
+                glEnable(0x0B71); 
             }
-        
+                        
             // Draw Shaded 3D Exterior Faces
             if (currentMesh.SurfaceTriangles != null && currentMesh.SurfaceTriangles.Count > 0)
             {
@@ -1382,18 +1455,19 @@ public class bjOpenGLViewport : Control
         g = Math.Max(0.0f, Math.Min(1.0f, 2.0f - Math.Abs(4.0f * value - 2.0f)));
         b = Math.Max(0.0f, Math.Min(1.0f, 2.0f - 4.0f * value));
     }
-    
 
     private void RenderText(string text, int x, int y)
     {
-        // Initialize standard Windows system display lists on the fly if not yet set up
-        if (!fontInitialized && hdc != IntPtr.Zero)
+        if (string.IsNullOrEmpty(text)) return;
+
+        // Initialize standard Windows system display lists if not yet set up
+        if (!fontInitialized)
         {
-            fontListBase = 1000; // Choose a safe out-of-way starting display list ID
-            wglUseFontBitmaps(hdc, 32, 96, fontListBase); // Map standard ASCII set
+            IntPtr cleanHdc = GetDC(this.Handle); // Pull handle dynamically from window
+            fontListBase = 1000; 
+            wglUseFontBitmaps(cleanHdc, 32, 96, fontListBase); 
             fontInitialized = true;
         }
-
         if (fontInitialized)
         {
             // Set the active rendering color to pure white
@@ -1401,10 +1475,14 @@ public class bjOpenGLViewport : Control
 
             glRasterPos2i(x, y); // Position the drawing cursor in screen pixels
             glListBase(fontListBase - 32);
-            glCallLists(text.Length, 0x1401, text); // 0x1401 is GL_UNSIGNED_BYTE
+
+            // --- FIX: Convert string to ASCII byte array to resolve CS1502 and CS1503 ---
+            byte[] asciiBytes = System.Text.Encoding.ASCII.GetBytes(text);
+            glCallLists(asciiBytes.Length, 0x1401, asciiBytes); 
+            // ----------------------------------------------------------------------------
         }
     }
-
+    
     private void DrawColorbar(int width, int height)
     {
         // 1. Temporarily switch OpenGL context matrix layout to 2D Orthographic overlay
@@ -1669,21 +1747,20 @@ public class MainForm : Form
             }
         }
 
+        ToolStripButton defaultButton = null;
+
         // 2. Loop through every discovered result key block (e.g., DISP, STRE)
         foreach (string blockName in loadedMesh.NodalResults.Keys)
         {
             // Check if the block is a multi-component stress invariant
             if (blockName == "STRE" || blockName == "STRESS")
             {
-                // Standard CalculiX .frd tensor layout sequence
                 string[] subComponents = new string[] { "SXX", "SYY", "SZZ", "SXY", "SYZ", "SZX" };
                 
                 for (int i = 0; i < subComponents.Length; i++)
                 {
                     ToolStripButton compButton = new ToolStripButton();
                     compButton.Text = subComponents[i];
-                    
-                    // Store a composite tag payload "BlockName:ComponentIndex"
                     compButton.Tag = blockName + ":" + i; 
                     compButton.DisplayStyle = ToolStripItemDisplayStyle.Text;
                     compButton.Click += DynamicBlockButton_Click;
@@ -1693,111 +1770,131 @@ public class MainForm : Form
             }
             else
             {
-                // 3. Default creation for standard blocks (e.g., DISP, TOST, ERRO)
+                // Default creation for standard blocks (e.g., DISP, TOST, ERRO)
                 ToolStripButton blockButton = new ToolStripButton();
                 blockButton.Text = blockName;
-                
-                // Default index 0 for non-stress components
                 blockButton.Tag = blockName + ":0";           
                 blockButton.DisplayStyle = ToolStripItemDisplayStyle.Text;
                 blockButton.Click += DynamicBlockButton_Click;
 
                 toolStrip1.Items.Add(blockButton);
-            }
-        }
-    }
-        
-    private void BuildDynamicToolStripUI_01(FrdMesh loadedMesh)
-    {
-        // 1. Clear out old dynamic result buttons (preserves standard file open buttons)
-        // Assumes your ToolStrip control name is 'toolStrip1'
-        for (int i = toolStrip1.Items.Count - 1; i >= 0; i--)
-        {
-            // Adjust this if you want to keep permanent buttons like "Open File"
-            if (toolStrip1.Items[i].Tag is string)
-            {
-                toolStrip1.Items.RemoveAt(i);
+
+                // Track the "DISP" button to highlight it by default on first load
+                if (blockName == "DISP")
+                {
+                    defaultButton = blockButton;
+                }
             }
         }
 
-        // 2. Loop through every discovered result key block (e.g., DISP, STRESS, TEMP)
-        foreach (string blockName in loadedMesh.NodalResults.Keys)
+        // --- ADDED: Highlight the default shown value (DISP) on initial file import ---
+        if (defaultButton != null)
         {
-            // 3. Create a lightweight ToolStripButton
-            ToolStripButton blockButton = new ToolStripButton();
-            blockButton.Text = blockName;          // Display name (e.g., "DISP")
-            blockButton.Tag = blockName;           // Map data key identifier
-            blockButton.DisplayStyle = ToolStripItemDisplayStyle.Text;
+            defaultButton.ForeColor = Color.Blue;
+            defaultButton.BackColor = Color.LightGray;
+            if (defaultButton.Font != null)
+            {
+                defaultButton.Font = new Font(defaultButton.Font, FontStyle.Bold);
+            }
+        }
+        else if (toolStrip1.Items.Count > 0)
+        {
+            // Fallback: If "DISP" doesn't exist, highlight the very first dynamic button available
+            foreach (ToolStripItem item in toolStrip1.Items)
+            {
+                ToolStripButton firstBtn = item as ToolStripButton;
+                if (firstBtn != null && firstBtn.Tag is string)
+                {
+                    firstBtn.ForeColor = Color.Blue;
+                    firstBtn.BackColor = Color.LightGray;
+                    if (firstBtn.Font != null)
+                    {
+                        firstBtn.Font = new Font(firstBtn.Font, FontStyle.Bold);
+                    }
+                    break;
+                }
+            }
+        }
+        // -------------------------------------------------------------------------------
+    }
+        
+    private void DynamicBlockButton_Click(object sender, EventArgs e)
+    {
+        ToolStripButton clickedButton = sender as ToolStripButton;
+        if (clickedButton == null) return;
+
+        string tagStr = clickedButton.Tag as string;
+        if (string.IsNullOrEmpty(tagStr) || !tagStr.Contains(":")) return;
+
+        string[] tagParts = tagStr.Split(':');
+        string targetBlockName = tagParts[0];
+        int componentIndex = int.Parse(tagParts[1]);
+
+        if (currentFrdMesh == null || currentFrdMesh.NodalResults == null) return;
+
+        if (currentFrdMesh.NodalResults.ContainsKey(targetBlockName))
+        {
+            Console.WriteLine(clickedButton.Text + " selected.");
+            Dictionary<int, float[]> dataset = currentFrdMesh.NodalResults[targetBlockName];
             
-            // 4. Attach the common viewport switching click handler
-            blockButton.Click += DynamicBlockButton_Click;
+            // Compute scalar limits
+            double minVal = double.MaxValue;
+            double maxVal = double.MinValue;
 
-            // 5. Add the item to your toolbar layout line
-            toolStrip1.Items.Add(blockButton);
-        }
-    }
-
-private void DynamicBlockButton_Click(object sender, EventArgs e)
-{
-    ToolStripButton clickedButton = sender as ToolStripButton;
-    if (clickedButton == null) return;
-
-    string tagStr = clickedButton.Tag as string;
-    if (string.IsNullOrEmpty(tagStr) || !tagStr.Contains(":")) return;
-
-    // 1. Correctly parse the composite tag string layout
-    string[] tagParts = tagStr.Split(':');
-    string targetBlockName = tagParts[0];
-    int componentIndex = int.Parse(tagParts[1]); // This creates the correct, lowercase variable
-
-    if (currentFrdMesh == null || currentFrdMesh.NodalResults == null) return;
-
-    // Explicit lookup pattern safely compatible with older syntax standards
-    if (currentFrdMesh.NodalResults.ContainsKey(targetBlockName))
-    {
-        Console.WriteLine(clickedButton.Text + " selected.");
-        Dictionary<int, float[]> dataset = currentFrdMesh.NodalResults[targetBlockName];
-        
-        // 2. Compute true scalar limits for colorbar scaling using the active component slice
-        double minVal = double.MaxValue;
-        double maxVal = double.MinValue;
-
-        foreach (var entry in dataset.Values)
-        {
-            if (entry != null && entry.Length > componentIndex)
+            foreach (var entry in dataset.Values)
             {
-                double val = 0.0;
-
-                if (targetBlockName == "DISP" && entry.Length >= 3)
+                if (entry != null && entry.Length > componentIndex)
                 {
-                    // Track true displacement magnitude sqrt(dx² + dy² + dz²)
-                    val = Math.Sqrt((entry[0] * entry[0]) + (entry[1] * entry[1]) + (entry[2] * entry[2]));
+                    double val = 0.0;
+                    if (targetBlockName == "DISP" && entry.Length >= 3)
+                    {
+                        val = Math.Sqrt((entry[0] * entry[0]) + (entry[1] * entry[1]) + (entry[2] * entry[2]));
+                    }
+                    else
+                    {
+                        val = entry[componentIndex];
+                    }
+                    
+                    if (val < minVal) minVal = val;
+                    if (val > maxVal) maxVal = val;
                 }
-                else
-                {
-                    // Track structural component scalar (SXX, SYY, etc.)
-                    val = entry[componentIndex];
-                }
-                
-                if (val < minVal) minVal = val;
-                if (val > maxVal) maxVal = val;
             }
+
+            if (minVal == double.MaxValue) { minVal = 0.0; maxVal = 0.0; }
+
+            // Update viewport state
+            glViewport.NodeDisplacements = dataset;
+            glViewport.ShowDeformed = (targetBlockName == "DISP");
+            glViewport.ActiveComponentIndex = componentIndex; 
+            glViewport.SetDataLimits(minVal, maxVal);
+            glViewport.Invalidate();
+
+            // --- ADDED: Highlight the Active Button Text ---
+            foreach (ToolStripItem item in toolStrip1.Items)
+            {
+                ToolStripButton btn = item as ToolStripButton;
+                if (btn != null && btn.Tag is string)
+                {
+                    // Reset non-selected dynamic buttons back to standard default styles
+                    btn.ForeColor = SystemColors.ControlText; 
+                    btn.BackColor = Color.Transparent;
+                    if (btn.Font != null)
+                    {
+                        btn.Font = new Font(btn.Font, FontStyle.Regular);
+                    }
+                }
+            }
+
+            // Apply distinct highlight style directly to the active clicked button
+            clickedButton.ForeColor = Color.Blue; // Highlight text color
+            clickedButton.BackColor = Color.LightGray; // Subtle backing to make text pop
+            if (clickedButton.Font != null)
+            {
+                clickedButton.Font = new Font(clickedButton.Font, FontStyle.Bold); // Bold font weight
+            }
+            // -----------------------------------------------
         }
-
-        if (minVal == double.MaxValue) { minVal = 0.0; maxVal = 0.0; }
-
-        // 3. Assign data properties safely over onto viewport engine canvas
-        glViewport.NodeDisplacements = dataset;
-        glViewport.ShowDeformed = (targetBlockName == "DISP");
-        
-        // Fixes error CS1061: Maps the lowercase index cleanly to the viewport class property
-        glViewport.ActiveComponentIndex = componentIndex; 
-
-        // 4. Update limits and run refresh rendering cycles
-        glViewport.SetDataLimits(minVal, maxVal);
-        glViewport.Invalidate();
     }
-}
         
     private void BtnOpenStl_Click(object sender, EventArgs e)
     {
