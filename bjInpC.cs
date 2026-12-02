@@ -3,7 +3,8 @@
 //All rights reserved. Not for commercial use. 
 //compiling with csc.exe
 //
-//Sample frd file ccxC3D10BoxAnalysisStatic.frd
+//Source file at https://github.com/ceanwangtf/bjInpC/blob/main/bjInpC.cs
+//Sample frd file at https://github.com/ceanwangtf/bjInpC/blob/main/ccxC3D10BoxAnalysisStatic.frd
 //It has 4 result data: DISP, STRE, TOST and ERRO.
 
 using System;
@@ -299,6 +300,7 @@ public class bjFemMesh
         if (set.Add(key))
             Edges.Add(Tuple.Create(lo, hi));
     }
+    
     public void ComputeSurfaceTriangles()
     {
         SurfaceTriangles.Clear();
@@ -884,6 +886,7 @@ public class bjOpenGLViewport : Control
     public bool ShowNodes { get; set; } 
     public bool ShowNodeNumbers { get; set; }
 
+    public int ActiveComponentIndex { get; set; }
     
     private void ApplyColorMap(double value)
     {
@@ -1114,39 +1117,44 @@ public class bjOpenGLViewport : Control
         Invalidate();
     }
     
-private double dataMinVal = 0.0;
-private double dataMaxVal = 0.0;
-private uint fontListBase = 0;
-private bool fontInitialized = false;
-
-// Call this method inside your existing SetFrdMesh method right after processing node results
-private void ComputeResultBounds()
-{
-    if (NodeDisplacements == null || NodeDisplacements.Count == 0)
+    private double dataMinVal = 0.0;
+    private double dataMaxVal = 0.0;
+    private uint fontListBase = 0;
+    private bool fontInitialized = false;
+    
+    public void SetDataLimits(double minVal, double maxVal)
     {
-        dataMinVal = 0.0;
-        dataMaxVal = 0.0;
-        return;
+        this.dataMinVal = minVal;
+        this.dataMaxVal = maxVal;
     }
 
-    double minMag = double.MaxValue;
-    double maxMag = double.MinValue;
-
-    foreach (var entry in NodeDisplacements.Values)
+    // Call this method inside your existing SetFrdMesh method right after processing node results
+    private void ComputeResultBounds()
     {
-        if (entry.Length >= 3)
+        if (NodeDisplacements == null || NodeDisplacements.Count == 0)
         {
-            // Calculate absolute displacement magnitude: sqrt(dx^2 + dy^2 + dz^2)
-            double mag = Math.Sqrt(entry[0] * entry[0] + entry[1] * entry[1] + entry[2] * entry[2]);
-            if (mag < minMag) minMag = mag;
-            if (mag > maxMag) maxMag = mag;
+            dataMinVal = 0.0;
+            dataMaxVal = 0.0;
+            return;
         }
+
+        double minMag = double.MaxValue;
+        double maxMag = double.MinValue;
+
+        foreach (var entry in NodeDisplacements.Values)
+        {
+            if (entry.Length >= 3)
+            {
+                // Calculate absolute displacement magnitude: sqrt(dx^2 + dy^2 + dz^2)
+                double mag = Math.Sqrt(entry[0] * entry[0] + entry[1] * entry[1] + entry[2] * entry[2]);
+                if (mag < minMag) minMag = mag;
+                if (mag > maxMag) maxMag = mag;
+            }
+        }
+
+        dataMinVal = minMag == double.MaxValue ? 0.0 : minMag;
+        dataMaxVal = maxMag == double.MinValue ? 0.0 : maxMag;
     }
-
-    dataMinVal = minMag == double.MaxValue ? 0.0 : minMag;
-    dataMaxVal = maxMag == double.MinValue ? 0.0 : maxMag;
-}
-
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -1464,8 +1472,6 @@ private void ComputeResultBounds()
         glPopMatrix();
     }
     
-    
-        
     private double GetNodeMagnitude(int nodeId)
     {
         float[] vec; // Declared explicitly for backwards compatibility 
@@ -1494,7 +1500,6 @@ private void ComputeResultBounds()
         glVertex3d(0, 0, 0.35);
         glEnd();
     }
-    
     
 }
 
@@ -1552,6 +1557,7 @@ public class MainForm : Form
 
         // View Menu
         ToolStripMenuItem viewMenu = new ToolStripMenuItem("&View");
+        
         ToolStripMenuItem toggleNodesItem = new ToolStripMenuItem("Show &Nodes");
         toggleNodesItem.CheckOnClick = true;
         toggleNodesItem.Checked = true;
@@ -1640,7 +1646,9 @@ public class MainForm : Form
         glViewport = new bjOpenGLViewport
         {
             Dock = DockStyle.Fill,
-            ShowNodes = false
+            ShowNodes = false,
+            ShowNodeNumbers = true,
+            ActiveComponentIndex=0
         };
 
         //-----------------------------------------------------------------------------------------
@@ -1651,6 +1659,55 @@ public class MainForm : Form
     }
     
     private void BuildDynamicToolStripUI(FrdMesh loadedMesh)
+    {
+        // 1. Clear out old dynamic result buttons (preserves standard file open buttons)
+        for (int i = toolStrip1.Items.Count - 1; i >= 0; i--)
+        {
+            if (toolStrip1.Items[i].Tag is string)
+            {
+                toolStrip1.Items.RemoveAt(i);
+            }
+        }
+
+        // 2. Loop through every discovered result key block (e.g., DISP, STRE)
+        foreach (string blockName in loadedMesh.NodalResults.Keys)
+        {
+            // Check if the block is a multi-component stress invariant
+            if (blockName == "STRE" || blockName == "STRESS")
+            {
+                // Standard CalculiX .frd tensor layout sequence
+                string[] subComponents = new string[] { "SXX", "SYY", "SZZ", "SXY", "SYZ", "SZX" };
+                
+                for (int i = 0; i < subComponents.Length; i++)
+                {
+                    ToolStripButton compButton = new ToolStripButton();
+                    compButton.Text = subComponents[i];
+                    
+                    // Store a composite tag payload "BlockName:ComponentIndex"
+                    compButton.Tag = blockName + ":" + i; 
+                    compButton.DisplayStyle = ToolStripItemDisplayStyle.Text;
+                    compButton.Click += DynamicBlockButton_Click;
+
+                    toolStrip1.Items.Add(compButton);
+                }
+            }
+            else
+            {
+                // 3. Default creation for standard blocks (e.g., DISP, TOST, ERRO)
+                ToolStripButton blockButton = new ToolStripButton();
+                blockButton.Text = blockName;
+                
+                // Default index 0 for non-stress components
+                blockButton.Tag = blockName + ":0";           
+                blockButton.DisplayStyle = ToolStripItemDisplayStyle.Text;
+                blockButton.Click += DynamicBlockButton_Click;
+
+                toolStrip1.Items.Add(blockButton);
+            }
+        }
+    }
+        
+    private void BuildDynamicToolStripUI_01(FrdMesh loadedMesh)
     {
         // 1. Clear out old dynamic result buttons (preserves standard file open buttons)
         // Assumes your ToolStrip control name is 'toolStrip1'
@@ -1679,31 +1736,69 @@ public class MainForm : Form
             toolStrip1.Items.Add(blockButton);
         }
     }
-    
-    private void DynamicBlockButton_Click(object sender, EventArgs e)
+
+private void DynamicBlockButton_Click(object sender, EventArgs e)
+{
+    ToolStripButton clickedButton = sender as ToolStripButton;
+    if (clickedButton == null) return;
+
+    string tagStr = clickedButton.Tag as string;
+    if (string.IsNullOrEmpty(tagStr) || !tagStr.Contains(":")) return;
+
+    // 1. Correctly parse the composite tag string layout
+    string[] tagParts = tagStr.Split(':');
+    string targetBlockName = tagParts[0];
+    int componentIndex = int.Parse(tagParts[1]); // This creates the correct, lowercase variable
+
+    if (currentFrdMesh == null || currentFrdMesh.NodalResults == null) return;
+
+    // Explicit lookup pattern safely compatible with older syntax standards
+    if (currentFrdMesh.NodalResults.ContainsKey(targetBlockName))
     {
-        ToolStripButton clickedButton = sender as ToolStripButton;
-        if (clickedButton == null) return;
+        Console.WriteLine(clickedButton.Text + " selected.");
+        Dictionary<int, float[]> dataset = currentFrdMesh.NodalResults[targetBlockName];
+        
+        // 2. Compute true scalar limits for colorbar scaling using the active component slice
+        double minVal = double.MaxValue;
+        double maxVal = double.MinValue;
 
-        string targetBlockName = clickedButton.Tag as string;
-        if (targetBlockName == null || currentFrdMesh == null || currentFrdMesh.NodalResults == null) return;
-
-        // Explicit lookup pattern safely compatible with older syntax standards
-        if (currentFrdMesh.NodalResults.ContainsKey(targetBlockName))
+        foreach (var entry in dataset.Values)
         {
-            Console.WriteLine(targetBlockName+" clicked.");
-            Dictionary<int, float[]> dataset = currentFrdMesh.NodalResults[targetBlockName];
-            
-            // Assign active data vectors over to viewport canvas properties
-            glViewport.NodeDisplacements = dataset;
-            glViewport.ShowDeformed = (targetBlockName == "DISP");
-            //glViewport.ShowNodes = false;
+            if (entry != null && entry.Length > componentIndex)
+            {
+                double val = 0.0;
 
-            // Trigger complete viewport context redraw paint executions
-            glViewport.Invalidate();
+                if (targetBlockName == "DISP" && entry.Length >= 3)
+                {
+                    // Track true displacement magnitude sqrt(dx² + dy² + dz²)
+                    val = Math.Sqrt((entry[0] * entry[0]) + (entry[1] * entry[1]) + (entry[2] * entry[2]));
+                }
+                else
+                {
+                    // Track structural component scalar (SXX, SYY, etc.)
+                    val = entry[componentIndex];
+                }
+                
+                if (val < minVal) minVal = val;
+                if (val > maxVal) maxVal = val;
+            }
         }
-    }
 
+        if (minVal == double.MaxValue) { minVal = 0.0; maxVal = 0.0; }
+
+        // 3. Assign data properties safely over onto viewport engine canvas
+        glViewport.NodeDisplacements = dataset;
+        glViewport.ShowDeformed = (targetBlockName == "DISP");
+        
+        // Fixes error CS1061: Maps the lowercase index cleanly to the viewport class property
+        glViewport.ActiveComponentIndex = componentIndex; 
+
+        // 4. Update limits and run refresh rendering cycles
+        glViewport.SetDataLimits(minVal, maxVal);
+        glViewport.Invalidate();
+    }
+}
+        
     private void BtnOpenStl_Click(object sender, EventArgs e)
     {
         using (OpenFileDialog ofd = new OpenFileDialog())
