@@ -132,7 +132,7 @@ public partial class bjOpenGLViewport : Control
 
                 double cosY = Math.Cos(rotY * Math.PI / 180.0);
                 // --- FIXED: Invert sign to match OpenGL's negative matrix projection rotation direction ---
-                double sinY = -Math.Sin(rotY * Math.PI / 180.0); 
+                double sinY = Math.Sin(rotY * Math.PI / 180.0); 
 
                 double halfW = w / 2.0;
                 double halfH = h / 2.0;
@@ -188,7 +188,7 @@ public partial class bjOpenGLViewport : Control
                     if (finalZ < 0.0)
                     {
                         double projX = rx2 + panX;
-                        double projY = ry2 + panY;
+                        double projY = ry2 - panY;
                         int pixelX = (int)(halfW + (projX * fovFactor) / (-finalZ));
                         int pixelY = (int)(halfH + (projY * fovFactor) / (-finalZ));
                         if (pixelX > 0 && pixelX < w && pixelY > 0 && pixelY < h)
