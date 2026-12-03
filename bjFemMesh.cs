@@ -1,6 +1,9 @@
 /*
 All rights reserved. Not for commercial use. 
 compiling with csc.exe
+
+Source file at https://github.com/ceanwangtf/bjInpC/blob/main/bjFemMesh.cs
+
 Includes:
     public bjFemMesh()
 

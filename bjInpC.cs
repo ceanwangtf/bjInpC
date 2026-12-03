@@ -1,9 +1,14 @@
 /*
-//bjInpCviewer
-//
-//All rights reserved. Not for commercial use. 
-//compiling with csc.exe
-//includes:
+bjInpCviewer
+
+All rights reserved. Not for commercial use. 
+compiling with csc.exe
+
+Source file at https://github.com/ceanwangtf/bjInpC/blob/main/bjInpC.cs
+Sample frd file at https://github.com/ceanwangtf/bjInpC/blob/main/ccxC3D10BoxAnalysisStatic.frd
+It has 4 result data: DISP, STRE, TOST and ERRO.
+
+includes:
     public MainForm()
     private void BuildDynamicToolStripUI(bjFrdMesh loadedMesh)
     private void DynamicBlockButton_Click(object sender, EventArgs e)
@@ -21,10 +26,6 @@
     private void UpdateToolbarSelection()
     
 
-//
-//Source file at https://github.com/ceanwangtf/bjInpC/blob/main/bjInpC.cs
-//Sample frd file at https://github.com/ceanwangtf/bjInpC/blob/main/ccxC3D10BoxAnalysisStatic.frd
-//It has 4 result data: DISP, STRE, TOST and ERRO.
 */
 
 using System;
@@ -204,12 +205,23 @@ public class MainForm : Form
 
         ToolStripButton defaultButton = null;
 
+        // Convert keys to a list to easily check positions and find out if trailing blocks exist
+        var keysList = new System.Collections.Generic.List<string>(loadedMesh.NodalResults.Keys);
+
         // 2. Loop through every discovered result key block (e.g., DISP, STRE)
-        foreach (string blockName in loadedMesh.NodalResults.Keys)
+        for (int k = 0; k < keysList.Count; k++)
         {
+            string blockName = keysList[k];
+
             // Check if the block is a multi-component stress invariant
             if (blockName == "STRE" || blockName == "STRESS")
             {
+                // --- ADDED: Insert a separation bar before adding the sub-values ---
+                ToolStripSeparator leadingSep = new ToolStripSeparator();
+                leadingSep.Tag = "Separator"; // Set a string tag so it gets cleaned up in step 1
+                toolStrip1.Items.Add(leadingSep);
+                // -------------------------------------------------------------------
+
                 string[] subComponents = new string[] { "SXX", "SYY", "SZZ", "SXY", "SYZ", "SZX" };
                 
                 for (int i = 0; i < subComponents.Length; i++)
@@ -222,6 +234,15 @@ public class MainForm : Form
 
                     toolStrip1.Items.Add(compButton);
                 }
+
+                // --- ADDED: Insert another separation bar ONLY if there are trailing blocks remaining ---
+                if (k < keysList.Count - 1)
+                {
+                    ToolStripSeparator trailingSep = new ToolStripSeparator();
+                    trailingSep.Tag = "Separator";
+                    toolStrip1.Items.Add(trailingSep);
+                }
+                // -----------------------------------------------------------------------------------------
             }
             else
             {
@@ -242,7 +263,7 @@ public class MainForm : Form
             }
         }
 
-        // --- ADDED: Highlight the default shown value (DISP) on initial file import ---
+        // --- HIGHLIGHT: Highlight the default shown value (DISP) on initial file import ---
         if (defaultButton != null)
         {
             defaultButton.ForeColor = Color.Blue;
@@ -270,9 +291,8 @@ public class MainForm : Form
                 }
             }
         }
-        // -------------------------------------------------------------------------------
     }
-        
+    
     private void DynamicBlockButton_Click(object sender, EventArgs e)
     {
         ToolStripButton clickedButton = sender as ToolStripButton;
@@ -661,6 +681,8 @@ public class MainForm : Form
                     glViewport.SetMesh(mesh);
                     statusLabel.Text = string.Format("Loaded: {0} | Nodes: {1} | Elements: {2} | Edges: {3}",
                         Path.GetFileName(dlg.FileName), mesh.Nodes.Count, mesh.Elements.Count, mesh.Edges.Count);
+                        
+                    glViewport.SetDataLimits(0.0, 0.0);
                     
                 }
                 catch (Exception ex)
@@ -686,7 +708,7 @@ public class MainForm : Form
             case "Iso":    glViewport.SetView(0.6154797, -Math.PI / 4.0); break;
         }
         UpdateToolbarSelection();
-        Invalidate();
+        glViewport.Invalidate();
     }
         
     private void UpdateToolbarSelection()

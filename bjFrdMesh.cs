@@ -1,6 +1,9 @@
 /*
 All rights reserved. Not for commercial use. 
 compiling with csc.exe
+
+Source file at https://github.com/ceanwangtf/bjInpC/blob/main/bjFrdMesh.cs
+
 Includes:
 
     public ICollection<string> GetDiscoveredResultBlocks()
@@ -74,9 +77,20 @@ public class bjFrdMesh
 
         foreach (string line in lines)
         {
-            if (line.Length < 4) continue;
+            if (line.Length < 3) continue;
+            
             string header = line.Substring(0, Math.Min(6, line.Length)).Trim();
-
+            
+            if (header == "2C" || header.StartsWith("2C") ||
+                header == "3C" || header.StartsWith("3C") ||
+                header == "100C" || header.StartsWith("100C"))
+            {
+                if (mode == 3 && currentNodes.Count > 0)
+                {
+                    FlushElement(mesh, currentElemType, currentNodes);
+                    currentNodes.Clear();
+                }
+            }
             // 1. Intercept state markers and mode switch definitions
             if (header == "2C" || header.StartsWith("2C")) { mode = 2; continue; }
             if (header == "3C" || header.StartsWith("3C")) { mode = 3; continue; }
@@ -268,7 +282,12 @@ public class bjFrdMesh
                     }
                 }
             }
-
+        }
+        // Right after the foreach (string line in lines) loop ends:
+        if (mode == 3 && currentNodes.Count > 0)
+        {
+            FlushElement(mesh, currentElemType, currentNodes);
+            currentNodes.Clear();
         }
 
         if (mesh.Nodes.Count > 0)

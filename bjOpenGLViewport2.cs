@@ -53,7 +53,10 @@ public partial class bjOpenGLViewport : Control
         glRotated(rotY, 0.0, 1.0, 0.0);
 
         // Draw the fixed 2D colorbar overlay right over top of the 3D environment
-        DrawColorbar(Width, Height);
+        if (dataMaxVal != dataMinVal)
+        {
+            DrawColorbar(Width, Height);
+        }
 
         DrawCoordinateAxes();
 

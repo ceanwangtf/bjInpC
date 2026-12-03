@@ -73,9 +73,15 @@ public partial class bjOpenGLViewport : Control
 
     public void SetView(double newRotX, double newRotY)
     {
-        this.rotX = newRotX;
-        this.rotY = newRotY;
-        this.Invalidate();
+        //this.rotX = newRotX;
+        //this.rotY = newRotY;
+        //this.Invalidate();
+        // Convert radians from SetStandardView to degrees for glRotated(rotX/rotY, ...)
+        rotX = newRotX * 180.0 / Math.PI;
+        rotY = newRotX * 180.0 / Math.PI;
+        panX = 0.0f;
+        panY = 0.0f;
+        Invalidate();        
     }
 
     public void SetMesh(bjFemMesh mesh)
