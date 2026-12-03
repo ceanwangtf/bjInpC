@@ -27,7 +27,7 @@ if %errorlevel%==0 (
 )
 
 echo Compiling "%SRC_FILE%" using "%CSC_PATH%"...
-"%CSC_PATH%" /nologo /optimize+ /debug:full /out:"%OUT_EXE%" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "%SRC_FILE%"
+"%CSC_PATH%" /nologo /optimize+ /debug:full /out:"%OUT_EXE%" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "%SRC_FILE%" bjOpenGLViewport.cs  bjFemMesh.cs bjFrdMesh.cs
 
 if %errorlevel% neq 0 (
     echo.
