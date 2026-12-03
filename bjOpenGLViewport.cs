@@ -1,32 +1,12 @@
 /*
 All rights reserved. Not for commercial use. 
 compiling with csc.exe
+
+Source file at https://github.com/ceanwangtf/bjInpC/blob/main/bjOpenGLViewport.cs
+
 Includes:
     public bjOpenGLViewport()
 
-    public void SetView(double newRotX, double newRotY)
-    public void SetMesh(bjFemMesh mesh)
-    public void SetFrdMesh(bjFrdMesh frd)
-
-    private string MapFrdTypeToInpType(int frdType)
-    public void SetDataLimits(double minVal, double maxVal)
-    private void ComputeResultBounds()
-    private double GetNodeMagnitude(int nodeId)
-
-    protected override void OnHandleCreated(EventArgs e)
-    protected override void OnHandleDestroyed(EventArgs e)
-    protected override void OnResize(EventArgs e)
-    protected override void OnMouseDown(MouseEventArgs e)
-    protected override void OnMouseMove(MouseEventArgs e)
-    protected override void OnMouseUp(MouseEventArgs e)
-    protected override void OnMouseWheel(MouseEventArgs e)
-
-    protected override void OnPaint(PaintEventArgs e)
-    private void GetRainbowColor(float value, out float r, out float g, out float b)
-    private void RenderText(string text, int x, int y)
-    private void DrawColorbar(int width, int height)
-    private void ApplyColorMap(double value)
-    private void DrawCoordinateAxes()
 */
 
 using System;
@@ -242,6 +222,10 @@ public partial class bjOpenGLViewport : Control
     private double zoomDistance = 3.5;
     private Point lastMousePos;
     private bool isDragging = false;
+    
+    private float panX = 0.0f;
+    private float panY = 0.0f;
+    private bool isPanning = false;
 
     public Dictionary<int, float[]> NodeDisplacements { get; set; }
     public float DisplacementScaleFactor { get; set; }

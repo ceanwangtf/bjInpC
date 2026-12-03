@@ -1,3 +1,12 @@
+/*
+All rights reserved. Not for commercial use. 
+compiling with csc.exe
+
+Source file at https://github.com/ceanwangtf/bjInpC/blob/main/bjOpenGLViewport2.cs
+
+Includes:
+    protected override void OnPaint(PaintEventArgs e)
+*/
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -39,7 +48,7 @@ public partial class bjOpenGLViewport : Control
         // Set up camera transform
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
-        glTranslated(0.0, 0.0, -zoomDistance);
+        glTranslated(panX, panY, -zoomDistance);
         glRotated(rotX, 1.0, 0.0, 0.0);
         glRotated(rotY, 0.0, 1.0, 0.0);
 
@@ -124,7 +133,6 @@ public partial class bjOpenGLViewport : Control
                 double cosY = Math.Cos(rotY * Math.PI / 180.0);
                 // --- FIXED: Invert sign to match OpenGL's negative matrix projection rotation direction ---
                 double sinY = -Math.Sin(rotY * Math.PI / 180.0); 
-                
 
                 double halfW = w / 2.0;
                 double halfH = h / 2.0;
@@ -164,8 +172,6 @@ public partial class bjOpenGLViewport : Control
                     double ny = (node.Y - currentMesh.CenterY) * currentMesh.Scale;
                     double nz = (node.Z - currentMesh.CenterZ) * currentMesh.Scale;
 
-                    // --- FIXED: Swap calculation order to match OpenGL's matrix execution pipeline ---
-
                     // STEP A: Rotate around X-axis (rotX / Red Axis) FIRST
                     double rx1 = nx;
                     double ry1 = ny * cosX - nz * sinX;
@@ -178,17 +184,24 @@ public partial class bjOpenGLViewport : Control
 
                     // Apply camera translation offset (-zoomDistance) matching your glTranslated call
                     double finalZ = rz2 - zoomDistance;
-                    
 
                     if (finalZ < 0.0)
                     {
-                        int pixelX = (int)(halfW + (rx2 * fovFactor) / (-finalZ));
-                        int pixelY = (int)(halfH + (ry2 * fovFactor) / (-finalZ));
-
+                        double projX = rx2 + panX;
+                        double projY = ry2 + panY;
+                        int pixelX = (int)(halfW + (projX * fovFactor) / (-finalZ));
+                        int pixelY = (int)(halfH + (projY * fovFactor) / (-finalZ));
                         if (pixelX > 0 && pixelX < w && pixelY > 0 && pixelY < h)
                         {
                             RenderText(nodeId.ToString(), pixelX + 4, h - pixelY + 4);
                         }
+                        //int pixelX = (int)(halfW + (rx2 * fovFactor) / (-finalZ));
+                        //int pixelY = (int)(halfH + (ry2 * fovFactor) / (-finalZ));
+
+                        //if (pixelX > 0 && pixelX < w && pixelY > 0 && pixelY < h)
+                        //{
+                        //    RenderText(nodeId.ToString(), pixelX + 4, h - pixelY + 4);
+                        //}
                     }
                 }
                 

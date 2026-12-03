@@ -1,3 +1,35 @@
+/*
+All rights reserved. Not for commercial use. 
+compiling with csc.exe
+
+Source file at https://github.com/ceanwangtf/bjInpC/blob/main/bjOpenGLViewport1.cs
+
+Includes:
+
+    public void SetView(double newRotX, double newRotY)
+    public void SetMesh(bjFemMesh mesh)
+    public void SetFrdMesh(bjFrdMesh frd)
+
+    private string MapFrdTypeToInpType(int frdType)
+    public void SetDataLimits(double minVal, double maxVal)
+    private void ComputeResultBounds()
+    private double GetNodeMagnitude(int nodeId)
+
+    protected override void OnHandleCreated(EventArgs e)
+    protected override void OnHandleDestroyed(EventArgs e)
+    protected override void OnResize(EventArgs e)
+    protected override void OnMouseDown(MouseEventArgs e)
+    protected override void OnMouseMove(MouseEventArgs e)
+    protected override void OnMouseUp(MouseEventArgs e)
+    protected override void OnMouseWheel(MouseEventArgs e)
+
+    private void GetRainbowColor(float value, out float r, out float g, out float b)
+    private void RenderText(string text, int x, int y)
+    private void DrawColorbar(int width, int height)
+    private void ApplyColorMap(double value)
+    private void DrawCoordinateAxes()
+
+*/
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -189,34 +221,50 @@ public partial class bjOpenGLViewport : Control
         base.OnResize(e);
         Invalidate();
     }
-
-    protected override void OnMouseDown(MouseEventArgs e)
+protected override void OnMouseDown(MouseEventArgs e)
+{
+    base.OnMouseDown(e);
+    if (e.Button == MouseButtons.Left)
     {
-        base.OnMouseDown(e);
-        if (e.Button == MouseButtons.Left)
-        {
-            isDragging = true;
-            lastMousePos = e.Location;
-        }
+        isDragging = true;
+        lastMousePos = e.Location;
     }
-
-    protected override void OnMouseMove(MouseEventArgs e)
+    else if (e.Button == MouseButtons.Right || e.Button == MouseButtons.Middle)
     {
-        base.OnMouseMove(e);
-        if (isDragging)
-        {
-            rotY += (e.X - lastMousePos.X) * 0.5f;
-            rotX += (e.Y - lastMousePos.Y) * 0.5f;
-            lastMousePos = e.Location;
-            Invalidate();
-        }
+        isPanning = true;
+        lastMousePos = e.Location;
     }
+}
 
-    protected override void OnMouseUp(MouseEventArgs e)
+protected override void OnMouseMove(MouseEventArgs e)
+{
+    base.OnMouseMove(e);
+    if (isDragging)
     {
-        base.OnMouseUp(e);
+        rotY += (e.X - lastMousePos.X) * 0.5f;
+        rotX += (e.Y - lastMousePos.Y) * 0.5f;
+        lastMousePos = e.Location;
+        Invalidate();
+    }
+    else if (isPanning)
+    {
+        // Scale pan sensitivity relative to current zoomDistance
+        float panSpeed = (float)(zoomDistance * 0.002);
+        panX += (e.X - lastMousePos.X) * panSpeed;
+        panY -= (e.Y - lastMousePos.Y) * panSpeed; // Invert Y because screen Y goes down, OpenGL Y goes up
+        lastMousePos = e.Location;
+        Invalidate();
+    }
+}
+
+protected override void OnMouseUp(MouseEventArgs e)
+{
+    base.OnMouseUp(e);
+    if (e.Button == MouseButtons.Left)
         isDragging = false;
-    }
+    else if (e.Button == MouseButtons.Right || e.Button == MouseButtons.Middle)
+        isPanning = false;
+}
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
@@ -233,7 +281,6 @@ public partial class bjOpenGLViewport : Control
         this.dataMaxVal = maxVal;
     }
 
-    // Call this method inside your existing SetFrdMesh method right after processing node results
     private void ComputeResultBounds()
     {
         if (NodeDisplacements == null || NodeDisplacements.Count == 0)
