@@ -94,7 +94,7 @@ public class MainForm : Form
         
         ToolStripMenuItem toggleNodesItem = new ToolStripMenuItem("Show &Nodes");
         toggleNodesItem.CheckOnClick = true;
-        toggleNodesItem.Checked = true;
+        toggleNodesItem.Checked = false;
         toggleNodesItem.CheckedChanged += (s, e) =>
         {
             glViewport.ShowNodes = toggleNodesItem.Checked;
@@ -104,7 +104,7 @@ public class MainForm : Form
         
         ToolStripMenuItem toggleNodeLabelsItem = new ToolStripMenuItem("Show &Node Labels");
         toggleNodeLabelsItem.CheckOnClick = true;
-        toggleNodeLabelsItem.Checked = true;
+        toggleNodeLabelsItem.Checked = false;
         toggleNodeLabelsItem.CheckedChanged += (s, e) =>
         {
             glViewport.ShowNodeNumbers = toggleNodeLabelsItem.Checked;
@@ -181,7 +181,7 @@ public class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ShowNodes = false,
-            ShowNodeNumbers = true,
+            //ShowNodeNumbers = true,
             ActiveComponentIndex=0
         };
 
@@ -540,6 +540,11 @@ public class MainForm : Form
         {
             faceBaseColors[i] = stlSurfaceColor;
         }
+        
+        // Place this at the very bottom of your original LoadStlFile function
+        glViewport.SetStlGeometry(vertices, faces, faceBaseColors); // (Assuming your viewport exposes an equivalent array setter method)
+        glViewport.SetDataLimits(0.0, 0.0); 
+        glViewport.Invalidate();
 
         //zoom = 95.0;
     }

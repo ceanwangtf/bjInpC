@@ -60,6 +60,39 @@ public partial class bjOpenGLViewport : Control
 
         DrawCoordinateAxes();
 
+        // --- ADDED: Draw Shaded STL Triangles if an STL model is active ---
+        if (isRenderingStl && stlVertices != null && stlFaces != null)
+        {
+            // Enable polygon offsets so wireframe outlines don't suffer from z-fighting artifact layers
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(1.0f, 1.0f);
+
+            glBegin(GL_TRIANGLES);
+            for (int i = 0; i < stlFaces.Length; i++)
+            {
+                int[] face = stlFaces[i];
+                if (face == null || face.Length < 3) continue;
+
+                // Apply surface styling from your color array configurations
+                Color c = (stlFaceColors != null && i < stlFaceColors.Length) ? stlFaceColors[i] : Color.LightBlue;
+                //glColor3ub(c.R, c.G, c.B);
+                glColor3f((float)c.R/255f, (float)c.G/255f, (float)c.B/255f);
+
+                // Render the 3 vertex coordinates making up this specific triangular face
+                Vec3 v0 = stlVertices[face[0]];
+                Vec3 v1 = stlVertices[face[1]];
+                Vec3 v2 = stlVertices[face[2]];
+
+                glVertex3d(v0.X, v0.Y, v0.Z);
+                glVertex3d(v1.X, v1.Y, v1.Z);
+                glVertex3d(v2.X, v2.Y, v2.Z);
+            }
+            glEnd();
+            glDisable(GL_POLYGON_OFFSET_FILL);
+        }
+        
+        
+
         if (currentMesh != null && currentMesh.Nodes.Count > 0)
         {
         

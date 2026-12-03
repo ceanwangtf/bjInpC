@@ -183,6 +183,20 @@ public partial class bjOpenGLViewport : Control
         }
     }
 
+    public void SetStlGeometry(Vec3[] vertices, int[][] faces, Color[] colors)
+    {
+        this.stlVertices = vertices;
+        this.stlFaces = faces;
+        this.stlFaceColors = colors;
+        
+        // Clear out any active FEM finite element model meshes to avoid mixing views
+        this.currentMesh = null; 
+        this.isRenderingStl = (vertices != null && faces != null);
+        
+        // Force viewport to completely clear and redraw the new STL data
+        this.Invalidate();
+    }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);

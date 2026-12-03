@@ -236,6 +236,12 @@ public partial class bjOpenGLViewport : Control
 
     public int ActiveComponentIndex { get; set; }
     
+    //for stl
+    private Vec3[] stlVertices = null;
+    private int[][] stlFaces = null;
+    private Color[] stlFaceColors = null;
+    private bool isRenderingStl = false;
+    
     //init
     public bjOpenGLViewport()
     {
