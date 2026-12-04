@@ -13,6 +13,7 @@ includes:
     private void BuildDynamicToolStripUI(bjFrdMesh loadedMesh)
     private void DynamicBlockButton_Click(object sender, EventArgs e)
     
+    private Bitmap CreateInpFolderIcon()
     private Bitmap CreateFolderIcon()
     private Bitmap CreateFrdFolderIcon()
     private void BtnOpenStl_Click(object sender, EventArgs e)
@@ -128,6 +129,13 @@ public class MainForm : Form
         btnOpen.Click += BtnOpenStl_Click;
         toolStrip.Items.Add(btnOpen);
 
+        // Import Inp button
+        ToolStripButton btnInp = new ToolStripButton("Import Inp", CreateInpFolderIcon());
+        btnInp.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
+        btnInp.TextImageRelation = TextImageRelation.ImageAboveText;
+        btnInp.Click += BtnOpenInp_Click;
+        toolStrip.Items.Add(btnInp);
+
         // Import Frd button
         ToolStripButton btnFrd = new ToolStripButton("Import Frd", CreateFrdFolderIcon());
         btnFrd.DisplayStyle = ToolStripItemDisplayStyle.ImageAndText;
@@ -194,7 +202,7 @@ public class MainForm : Form
     
     private void BuildDynamicToolStripUI(bjFrdMesh loadedMesh)
     {
-        // 1. Clear out old dynamic result buttons (preserves standard file open buttons)
+        // 1. Clear out old dynamic result buttons/separators (preserves standard file open buttons)
         for (int i = toolStrip1.Items.Count - 1; i >= 0; i--)
         {
             if (toolStrip1.Items[i].Tag is string)
@@ -203,67 +211,96 @@ public class MainForm : Form
             }
         }
 
-        ToolStripButton defaultButton = null;
+        if (loadedMesh == null || loadedMesh.NodalResults == null) return;
 
-        // Convert keys to a list to easily check positions and find out if trailing blocks exist
+        ToolStripButton defaultButton = null;
         var keysList = new System.Collections.Generic.List<string>(loadedMesh.NodalResults.Keys);
 
-        // 2. Loop through every discovered result key block (e.g., DISP, STRE)
+        // 2. Loop through every discovered result block (e.g., DISP, STRE, TOST, ERRO)
         for (int k = 0; k < keysList.Count; k++)
         {
             string blockName = keysList[k];
 
-            // Check if the block is a multi-component stress invariant
-            if (blockName == "STRE" || blockName == "STRESS")
+            // Add a separator bar between blocks (after the first block)
+            if (k > 0 && toolStrip1.Items.Count > 0)
             {
-                // --- ADDED: Insert a separation bar before adding the sub-values ---
-                ToolStripSeparator leadingSep = new ToolStripSeparator();
-                leadingSep.Tag = "Separator"; // Set a string tag so it gets cleaned up in step 1
-                toolStrip1.Items.Add(leadingSep);
-                // -------------------------------------------------------------------
+                ToolStripSeparator sep = new ToolStripSeparator();
+                sep.Tag = "Separator";
+                toolStrip1.Items.Add(sep);
+            }
 
-                string[] subComponents = new string[] { "SXX", "SYY", "SZZ", "SXY", "SYZ", "SZX" };
-                
-                for (int i = 0; i < subComponents.Length; i++)
-                {
-                    ToolStripButton compButton = new ToolStripButton();
-                    compButton.Text = subComponents[i];
-                    compButton.Tag = blockName + ":" + i; 
-                    compButton.DisplayStyle = ToolStripItemDisplayStyle.Text;
-                    compButton.Click += DynamicBlockButton_Click;
-
-                    toolStrip1.Items.Add(compButton);
-                }
-
-                // --- ADDED: Insert another separation bar ONLY if there are trailing blocks remaining ---
-                if (k < keysList.Count - 1)
-                {
-                    ToolStripSeparator trailingSep = new ToolStripSeparator();
-                    trailingSep.Tag = "Separator";
-                    toolStrip1.Items.Add(trailingSep);
-                }
-                // -----------------------------------------------------------------------------------------
+                    
+            int compCount = 1;
+            int parsedCount = 0;
+            if (loadedMesh.ResultComponentCounts != null &&
+                loadedMesh.ResultComponentCounts.TryGetValue(blockName, out parsedCount) &&
+                parsedCount > 0)
+            {
+                compCount = parsedCount;
             }
             else
             {
-                // Default creation for standard blocks (e.g., DISP, TOST, ERRO)
+                Dictionary<int, float[]> nodeMap;
+                if (loadedMesh.NodalResults.TryGetValue(blockName, out nodeMap) && nodeMap != null)
+                {
+                    // Fallback: infer component count from the first non-null node array
+                    foreach (float[] arr in nodeMap.Values)
+                    {
+                        if (arr != null && arr.Length > 0)
+                        {
+                            compCount = arr.Length;
+                            break;
+                        }
+                    }
+                }
+            }        
+
+            if (compCount == 1)
+            {
+                // Single-component block (e.g., TOST, ERRO): use the block name
                 ToolStripButton blockButton = new ToolStripButton();
                 blockButton.Text = blockName;
-                blockButton.Tag = blockName + ":0";           
+                blockButton.Tag = blockName + ":0";
                 blockButton.DisplayStyle = ToolStripItemDisplayStyle.Text;
                 blockButton.Click += DynamicBlockButton_Click;
-
                 toolStrip1.Items.Add(blockButton);
 
-                // Track the "DISP" button to highlight it by default on first load
-                if (blockName == "DISP")
+                if (defaultButton == null && blockName == "DISP")
                 {
                     defaultButton = blockButton;
                 }
             }
+            else
+            {
+                // Multi-component block (e.g., DISP, STRE): use ResultComponentNames
+                List<string> compNames = null;
+                if (loadedMesh.ResultComponentNames != null)
+                {
+                    loadedMesh.ResultComponentNames.TryGetValue(blockName, out compNames);
+                }
+
+                for (int i = 0; i < compCount; i++)
+                {
+                    string label = (compNames != null && i < compNames.Count && !string.IsNullOrWhiteSpace(compNames[i]))
+                        ? compNames[i]
+                        : (blockName + "[" + i + "]");
+
+                    ToolStripButton compButton = new ToolStripButton();
+                    compButton.Text = label;
+                    compButton.Tag = blockName + ":" + i;
+                    compButton.DisplayStyle = ToolStripItemDisplayStyle.Text;
+                    compButton.Click += DynamicBlockButton_Click;
+                    toolStrip1.Items.Add(compButton);
+
+                    if (defaultButton == null && blockName == "DISP" && i == 0)
+                    {
+                        defaultButton = compButton;
+                    }
+                }
+            }
         }
 
-        // --- HIGHLIGHT: Highlight the default shown value (DISP) on initial file import ---
+        // 3. Highlight default button ("DISP" if present, otherwise first dynamic button)
         if (defaultButton != null)
         {
             defaultButton.ForeColor = Color.Blue;
@@ -273,9 +310,8 @@ public class MainForm : Form
                 defaultButton.Font = new Font(defaultButton.Font, FontStyle.Bold);
             }
         }
-        else if (toolStrip1.Items.Count > 0)
+        else
         {
-            // Fallback: If "DISP" doesn't exist, highlight the very first dynamic button available
             foreach (ToolStripItem item in toolStrip1.Items)
             {
                 ToolStripButton firstBtn = item as ToolStripButton;
@@ -394,6 +430,41 @@ public class MainForm : Form
                 }
             }
         }
+    }
+
+    private void BtnOpenInp_Click(object sender, EventArgs e)
+    {
+        using (OpenFileDialog dlg = new OpenFileDialog())
+        {
+            dlg.Title = "Import CalculiX Input File";
+            dlg.Filter = "CalculiX / Abaqus Input (*.inp)|*.inp|All files (*.*)|*.*";
+
+            if (dlg.ShowDialog() == DialogResult.OK)
+            {
+                try
+                {
+                    bjFemMesh mesh = bjFemMesh.LoadFromInp(dlg.FileName);
+                    Console.WriteLine("Nodes  : {0}", mesh.Nodes.Count);
+                    Console.WriteLine("Elems  : {0}", mesh.Elements.Count);
+                    Console.WriteLine("Edges  : {0}", mesh.Edges.Count);
+                    Console.WriteLine("Center : ({0}, {1}, {2})", mesh.CenterX, mesh.CenterY, mesh.CenterZ);
+                    Console.WriteLine("Scale  : {0}", mesh.Scale);
+                    
+                    glViewport.SetMesh(mesh);
+                    statusLabel.Text = string.Format("Loaded: {0} | Nodes: {1} | Elements: {2} | Edges: {3}",
+                        Path.GetFileName(dlg.FileName), mesh.Nodes.Count, mesh.Elements.Count, mesh.Edges.Count);
+                        
+                    glViewport.SetDataLimits(0.0, 0.0);
+                    
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Failed to load .inp file:\n" + ex.Message,
+                        "Import Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+    
     }
     
     private void BtnOpenFrd_Click(object sender, EventArgs e)
@@ -574,6 +645,30 @@ public class MainForm : Form
     }
 
     private Bitmap CreateFrdFolderIcon()
+    {
+        Bitmap bmp = new Bitmap(24, 24);
+        using (Graphics g = Graphics.FromImage(bmp))
+        {
+            //g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+
+            PointF[] backTab = { new PointF(2, 6), new PointF(9, 6), new PointF(11, 8), new PointF(21, 8), new PointF(21, 19), new PointF(2, 19) };
+            PointF[] frontFlap = { new PointF(2, 10), new PointF(22, 10), new PointF(20, 19), new PointF(2, 19) };
+
+            using (Brush backBrush = new SolidBrush(Color.FromArgb(215, 165, 45)))
+            using (Brush frontBrush = new SolidBrush(Color.FromArgb(245, 200, 75)))
+            using (Pen borderPen = new Pen(Color.FromArgb(90, 70, 20), 1.2f))
+            {
+                g.FillPolygon(backBrush, backTab);
+                g.DrawPolygon(borderPen, backTab);
+                g.FillPolygon(frontBrush, frontFlap);
+                g.DrawPolygon(borderPen, frontFlap);
+            }
+        }
+        return bmp;
+    }
+    
+    private Bitmap CreateInpFolderIcon()
     {
         Bitmap bmp = new Bitmap(24, 24);
         using (Graphics g = Graphics.FromImage(bmp))

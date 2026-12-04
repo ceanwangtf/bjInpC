@@ -31,6 +31,11 @@ public class bjFrdMesh
     public float Radius = 1.0f;
     // 1. Declare the private backing field and initialize it directly
     private Dictionary<string, Dictionary<int, float[]>> _nodalResults = new Dictionary<string, Dictionary<int, float[]>>();
+    private Dictionary<string, int> _resultComponentCounts = new Dictionary<string, int>();
+    public Dictionary<string, int> ResultComponentCounts { get { return _resultComponentCounts; } }
+    
+    private Dictionary<string, List<string>> _resultComponentNames = new Dictionary<string, List<string>>();
+    public Dictionary<string, List<string>> ResultComponentNames { get { return _resultComponentNames; } }    
 
     // 2. Expose it via a public read-only property
     public Dictionary<string, Dictionary<int, float[]>> NodalResults
@@ -68,6 +73,7 @@ public class bjFrdMesh
         int currentElemType = 0;
         var currentNodes = new List<int>();
         string currentBlockName = ""; // Track active nodal results block name
+        int currentComponentCount = 0;        
 
         int activeResultNodeId = -1;
         List<float> accumulatedValues = new List<float>();
@@ -93,7 +99,9 @@ public class bjFrdMesh
             }
             // 1. Intercept state markers and mode switch definitions
             if (header == "2C" || header.StartsWith("2C")) { mode = 2; continue; }
+            
             if (header == "3C" || header.StartsWith("3C")) { mode = 3; continue; }
+            
             if (header == "100C" || header.StartsWith("100C"))
             {
                 mode = 100;
@@ -119,34 +127,80 @@ public class bjFrdMesh
                 continue;
             }
 
-            // Add this block directly after the 100C block to catch ' -4' and rename the dataset to 'DISP'
+            // catch ' -4' and rename the dataset
+            // Inside the "-4" header block
             if (header == "-4" || header.StartsWith("-4"))
             {
                 if (line.Length >= 9)
                 {
-                    string realName = line.Substring(5, 4).Trim().ToUpperInvariant(); // Extracts "DISP"
-                    
-                    if (!string.IsNullOrEmpty(realName) && currentBlockName != realName)
+                    string realName = line.Substring(5, Math.Min(8, line.Length - 5)).Trim().ToUpperInvariant();
+
+                    // Parse component count (e.g., "6" in "-4  STRESS      6    1")
+                    // In standard .frd format, component count sits around columns 14-18 (index 13, width 5),
+                    // or right after the dataset name token.
+                    int compCount = 0;
+                    if (line.Length > 13)
                     {
-                        // If the old "UNKNOWN" or "L  101" key exists, migrate it to the new name
-                        if (mesh._nodalResults.ContainsKey(currentBlockName))
+                        string compStr = line.Substring(13, Math.Min(5, line.Length - 13)).Trim();
+                        int.TryParse(compStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out compCount);
+                    }
+
+                    if (compCount <= 0)
+                    {
+                        // Fallback token parse if spacing differs
+                        string[] tokens = line.Substring(4).Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                        if (tokens.Length >= 2)
                         {
-                            var data = mesh._nodalResults[currentBlockName];
-                            mesh._nodalResults.Remove(currentBlockName);
-                            mesh._nodalResults[realName] = data;
+                            int.TryParse(tokens[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out compCount);
                         }
-                        else if (!mesh._nodalResults.ContainsKey(realName))
+                    }
+
+                    if (!string.IsNullOrEmpty(realName))
+                    {
+                        if (currentBlockName != realName)
                         {
-                            mesh._nodalResults[realName] = new Dictionary<int, float[]>();
+                            if (mesh._nodalResults.ContainsKey(currentBlockName))
+                            {
+                                var data = mesh._nodalResults[currentBlockName];
+                                mesh._nodalResults.Remove(currentBlockName);
+                                mesh._nodalResults[realName] = data;
+                            }
+                            else if (!mesh._nodalResults.ContainsKey(realName))
+                            {
+                                mesh._nodalResults[realName] = new Dictionary<int, float[]>();
+                            }
+
+                            currentBlockName = realName;
+                            Console.WriteLine("Updated currentBlockName to: " + currentBlockName);
                         }
-                        
-                        currentBlockName = realName;
-                        Console.WriteLine("Updated currentBlockName to: " + currentBlockName);
+
+                        if (compCount > 0)
+                        {
+                            currentComponentCount = compCount;
+                            mesh._resultComponentCounts[realName] = compCount;
+                        }
+                    }
+                }
+                continue;
+            }            
+            
+            if (header == "-5" || header.StartsWith("-5"))
+            {
+                if (!string.IsNullOrEmpty(currentBlockName) && line.Length > 5)
+                {
+                    string compName = line.Substring(5, Math.Min(8, line.Length - 5)).Trim().ToUpperInvariant();
+                    if (!string.IsNullOrEmpty(compName))
+                    {
+                        if (!mesh._resultComponentNames.ContainsKey(currentBlockName))
+                        {
+                            mesh._resultComponentNames[currentBlockName] = new List<string>();
+                        }
+                        mesh._resultComponentNames[currentBlockName].Add(compName);
                     }
                 }
                 continue;
             }
-
+            
             if (header == "-3")
             {
                 if (mode == 3)
@@ -283,7 +337,7 @@ public class bjFrdMesh
                 }
             }
         }
-        // Right after the foreach (string line in lines) loop ends:
+        
         if (mode == 3 && currentNodes.Count > 0)
         {
             FlushElement(mesh, currentElemType, currentNodes);
